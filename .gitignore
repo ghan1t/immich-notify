@@ -1,0 +1,11 @@
+node_modules/
+.svelte-kit/
+build/
+.env
+.env.*
+!.env.example
+immich-config.json
+.data/
+.DS_Store
+deploy.env
+artifacts/

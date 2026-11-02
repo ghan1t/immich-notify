@@ -1,0 +1,42 @@
+{
+  "name": "immich-notify",
+  "version": "0.6.0",
+  "private": true,
+  "type": "module",
+  "imports": {
+    "#lib/*": "./src/lib/*"
+  },
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "dev": "vite dev --host localhost --port 5173 --strictPort",
+    "build": "vite build",
+    "start": "node --env-file-if-exists=.env build",
+    "prepare": "svelte-kit sync",
+    "check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && tsc --noEmit --project src/service-worker/tsconfig.json",
+    "test": "node --import tsx --test tests/*.test.ts",
+    "test:smoke": "LOCAL_PUSH_TEST=true npm run build && node --import tsx --test tests/production.smoke.ts",
+    "test:container": "node --import tsx --test tests/container.smoke.ts",
+    "push:setup": "node --env-file-if-exists=.env scripts/setup-push.mjs",
+    "immich:fixture": "node --env-file-if-exists=.env --import tsx tests/serve-immich-fixture.ts"
+  },
+  "dependencies": {
+    "@block65/webcrypto-web-push": "^2.0.0",
+    "@immich/sdk": "2.7.5",
+    "jose": "^6.2.13",
+    "proper-lockfile": "^4.1.2"
+  },
+  "devDependencies": {
+    "@sveltejs/adapter-node": "^6.0.0",
+    "@sveltejs/kit": "^3.1.0",
+    "@sveltejs/vite-plugin-svelte": "^7.3.1",
+    "@types/node": "^24.0.0",
+    "@types/proper-lockfile": "^4.1.4",
+    "svelte": "^5.0.0",
+    "svelte-check": "^4.0.0",
+    "tsx": "^4.0.0",
+    "typescript": "^6.0.0",
+    "vite": "^8.3.5"
+  }
+}

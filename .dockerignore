@@ -1,0 +1,15 @@
+**
+!package.json
+!package-lock.json
+!vite.config.ts
+!tsconfig.json
+!src/
+!src/**
+!static/
+!static/**
+!scripts/
+!scripts/setup-push.mjs
+!scripts/container-entrypoint.sh
+!Dockerfile
+# All files, including .env, .data, SQLite, .git and node_modules, are excluded
+# unless explicitly allowed above. Never put secrets in an allowed source folder.

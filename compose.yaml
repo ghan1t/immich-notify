@@ -1,0 +1,36 @@
+name: immich-notify
+services:
+  immich-notify:
+    image: immich-notify:0.6.0
+    pull_policy: never
+    restart: unless-stopped
+    init: true
+    environment:
+      APP_ORIGIN: ${APP_ORIGIN:?Set the public HTTPS origin}
+      CF_ACCESS_TEAM_DOMAIN: ${CF_ACCESS_TEAM_DOMAIN:?Set the Access team domain}
+      CF_ACCESS_AUD: ${CF_ACCESS_AUD:?Set the Access application audience}
+      APP_ADMIN_EMAILS: ${APP_ADMIN_EMAILS:?Set the administrator email}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:?Set a mailto contact for VAPID}
+      PUSH_DATA_DIR: /data
+      PUSH_TTL_SECONDS: ${PUSH_TTL_SECONDS:-86400}
+      IMMICH_URL: ${IMMICH_URL:-}
+      IMMICH_POLLING_ENABLED: ${IMMICH_POLLING_ENABLED:-true}
+      IMMICH_POLL_INTERVAL_SECONDS: ${IMMICH_POLL_INTERVAL_SECONDS:-300}
+      IMMICH_FULL_SCAN_INTERVAL_SECONDS: ${IMMICH_FULL_SCAN_INTERVAL_SECONDS:-3600}
+      IMMICH_CONFIG_FILE: ${IMMICH_CONFIG_FILE:-/data/immich-config.json}
+      HOST: 0.0.0.0
+      PORT: "3000"
+    user: "568:568"
+    volumes:
+      - ${PUSH_DATA_PATH}:/data
+    # Host-based Tunnel connector: use http://127.0.0.1:3080.
+    # A containerized connector needs a shared Docker network instead; see docs.
+    ports:
+      - "127.0.0.1:3080:3000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
