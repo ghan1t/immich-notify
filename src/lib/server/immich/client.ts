@@ -1,6 +1,6 @@
 import {
   createActivity, getAllAlbums, getAlbumInfo, getActivities, getActivityStatistics, viewAsset, getMyUser,
-  ReactionType, AssetMediaSize, type AlbumResponseDto, type ActivityResponseDto, type UserResponseDto
+  AlbumUserRole, ReactionType, AssetMediaSize, type AlbumResponseDto, type ActivityResponseDto, type UserResponseDto
 } from '@immich/sdk';
 import type { ImmichConfig } from './config';
 import { lanGet, lanRequest } from './transport';
@@ -20,7 +20,7 @@ export function parseAlbum(album: AlbumResponseDto): Album {
     if (!entry || typeof entry.role !== 'string') throw new Error('Invalid Immich role.');
     return person(entry.user, entry.role);
   });
-  participants.unshift(person(album.owner, 'owner'));
+  if (!participants.some(user => user.role === AlbumUserRole.Owner)) throw new Error('Invalid Immich album owner.');
   return { id: album.id, name: album.albumName, shared: album.shared, hasSharedLink: album.hasSharedLink === true, activityEnabled: album.isActivityEnabled,
     thumbnailAssetId: uuid(album.albumThumbnailAssetId) ? album.albumThumbnailAssetId : null,
     participants: [...new Map(participants.map(user => [user.id, user])).values()] };
@@ -63,22 +63,18 @@ export class ImmichClient implements ImmichApi {
     return { baseUrl: this.config.url.replace(/\/$/, ''), headers: { 'x-api-key': this.config.apiKey }, fetch: sdkFetch } satisfies NonNullable<Parameters<typeof getAllAlbums>[1]>;
   }
   async albums(assetId?: string) {
-    const albums = await getAllAlbums(assetId ? { assetId: this.id(assetId) } : { shared: true }, this.options());
+    return this.listAlbums(assetId ? { assetId: this.id(assetId) } : { isShared: true });
+  }
+  async userAlbums() {
+    return this.listAlbums({});
+  }
+  private async listAlbums(filters: Parameters<typeof getAllAlbums>[0]) {
+    const albums = await getAllAlbums(filters, this.options());
     if (!Array.isArray(albums)) throw new Error('Invalid Immich album list.');
     return albums.map(parseAlbum);
   }
-  async userAlbums() {
-    // In v2.7.5 the unfiltered endpoint returns owned albums; shared=true also
-    // includes albums shared with this account. Merge without duplicate cards.
-    const responses = await Promise.all([
-      getAllAlbums({}, this.options()),
-      getAllAlbums({ shared: true }, this.options())
-    ]);
-    if (responses.some(albums => !Array.isArray(albums))) throw new Error('Invalid Immich album list.');
-    return [...new Map(responses.flat().map(album => { const parsed = parseAlbum(album); return [parsed.id, parsed] as const; })).values()];
-  }
   async album(id: string) {
-    return parseAlbum(await getAlbumInfo({ id: this.id(id), withoutAssets: true }, this.options()));
+    return parseAlbum(await getAlbumInfo({ id: this.id(id) }, this.options()));
   }
   async activities(albumId: string) {
     // Omitting level and assetId retrieves both album and photo comments.

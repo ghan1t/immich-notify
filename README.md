@@ -1,29 +1,37 @@
 # <img src="static/icon.svg" alt="" width="40" height="40"> Immich Notify
 
-Get a notification when someone mentions you in an Immich shared album. Read the comment, see the photo, and reply from your browser.
-
-- Choose the names people can use to mention you, such as `@bob`.
-- Receive notifications on your phone or computer, even when the page is closed.
-- Find your mentions in a private inbox and open the original photo or album in Immich.
-- Connect several devices and remove any you no longer use.
-
-Each person connects their own Immich account. The app checks their access before showing a comment or photo.
-
-Immich Notify is an independent project and is not affiliated with or endorsed by Immich.
+Get browser push notifications when someone mentions you in an Immich shared album, even with the tab closed. Open the mention to see the comment and photo, reply, or continue in Immich. Each user connects their own Immich account, and the app checks their current access before showing comments or photos.
 
 ## Run with Docker
 
-You need Docker Compose, an Immich server, and an HTTPS address for this app protected by Cloudflare Access. Your browser must support push notifications.
+You need Docker Compose, a reachable Immich v3 server, and an HTTPS hostname for Immich Notify protected by Cloudflare Access. Use a browser that supports Web Push.
 
-### Build and configure
+### Build or pull the image
 
-Build the image from this repository on your Docker host:
+Build on the Docker host with the tag used by [compose.yaml](compose.yaml).
 
 ```sh
-docker build -t immich-notify:0.6.0 .
+docker build -t immich-notify:0.7.0 .
 ```
 
-Create `.env` beside [compose.yaml](compose.yaml) with your settings:
+To build on a different machine, publish to your registry. This example targets an x86-64 Docker host.
+
+```sh
+docker buildx build --platform linux/amd64 --push \
+  -t registry.example.com/immich-notify:0.7.0 \
+  -t registry.example.com/immich-notify:latest .
+```
+
+On the Docker host, pull and tag the image for the supplied Compose file.
+
+```sh
+docker pull registry.example.com/immich-notify:0.7.0
+docker tag registry.example.com/immich-notify:0.7.0 immich-notify:0.7.0
+```
+
+### Configure and start
+
+Create `.env` beside `compose.yaml` with your own values.
 
 ```dotenv
 APP_ORIGIN=https://immich-notify.example.com
@@ -31,17 +39,13 @@ CF_ACCESS_TEAM_DOMAIN=https://your-team.cloudflareaccess.com
 CF_ACCESS_AUD=your-access-application-audience
 APP_ADMIN_EMAILS=you@example.com
 VAPID_SUBJECT=mailto:you@example.com
-IMMICH_URL=http://immich-server:2283
+IMMICH_URL=http://192.168.1.20:2283
 PUSH_DATA_PATH=/srv/immich-notify/data
 ```
 
-Use your app's HTTPS address for `APP_ORIGIN` and your Cloudflare Access team domain and application audience for the two `CF_ACCESS` values. Set `APP_ADMIN_EMAILS` to the login emails of your administrators, separated by commas. `VAPID_SUBJECT` is a contact address for the browser push service.
+Set `APP_ORIGIN` to the public HTTPS origin of Immich Notify. Use your Cloudflare Access team's domain and the application's audience tag for the `CF_ACCESS` settings. List administrator login emails in `APP_ADMIN_EMAILS`, separated by commas. `VAPID_SUBJECT` supplies the Web Push contact address. Set `IMMICH_URL` to a private Immich address reachable from the container.
 
-`IMMICH_URL` must be reachable from inside the container. `PUSH_DATA_PATH` is the directory where the app keeps its data.
-
-### Start the app
-
-Create that directory with the ownership required by the Compose service, then start it:
+Create the data directory for a fresh installation. The Compose service runs as UID and GID `568`.
 
 ```sh
 chmod 600 .env
@@ -50,15 +54,11 @@ docker compose up -d
 docker compose logs -f immich-notify
 ```
 
-Route your HTTPS address through Cloudflare Access to `http://127.0.0.1:3080` on the Docker host. Preserve the public Host header and protect every path, including images and API requests. If your tunnel or proxy runs in Docker, connect it to the app through a shared Docker network at `http://immich-notify:3000`.
-
-The Docker image requires Cloudflare Access. For local development without it, use the Node setup below. See [deployment details](docs/deployment.md) if you build the image on a different machine.
+Route the public hostname through Cloudflare Access to `http://127.0.0.1:3080` on the Docker host. For a containerized tunnel or proxy, join the app to a shared Docker network and use `http://immich-notify:3000` as the upstream. Preserve the public `Host` header through the tunnel and reverse proxy, and apply Cloudflare Access to every path, including API requests and images.
 
 ### Connect your Immich account
 
-Sign in and open Config. Add an API key from your own Immich account and choose your mention names without the `@`.
-
-The key needs these permissions:
+Sign in and open **Config**. Add an API key from your Immich account with the following permissions.
 
 - `user.read`
 - `album.read`
@@ -67,42 +67,33 @@ The key needs these permissions:
 - `asset.view`
 - `activity.create` if you want to reply through the app
 
-Your Immich email must match your login email unless an administrator approves the account mapping. Open Devices to enable notifications for your browser.
+Your Immich email must match your sign-in email unless an administrator approves the mapping. Choose your mention names without the `@`, allow the browser's notification prompt, and check enrollment under **Devices**.
 
-The app checks for comments every five minutes by default. Its first scan records existing comments without sending notifications. New comments can then trigger notifications. Adding a mention name does not send alerts for older comments.
+The first successful scan records existing comments for each album. Add a new mention after that scan to test delivery. The app checks for comments every five minutes by default (`IMMICH_POLL_INTERVAL_SECONDS`). The push service can retain an undelivered notification for up to 24 hours by default (`PUSH_TTL_SECONDS`).
 
 ### Backups and updates
 
-Back up the whole data directory with the container stopped. It holds the inbox, device subscriptions, notification keys, account settings, and Immich API keys. Keep backups private because the API keys are stored in plaintext.
+Back up the whole data directory with the container stopped. It contains the inbox, subscriptions, VAPID keys, account mappings, and Immich API keys. The API keys are stored in plaintext, so restrict access to the backups.
 
-After building or loading a replacement image, restart with:
+After building or pulling and tagging a replacement image, recreate the container using the same data directory and `APP_ORIGIN` to preserve inbox history and enrolled devices.
 
 ```sh
 docker compose up -d --force-recreate immich-notify
 ```
 
-Keep the same data directory, notification keys, and HTTPS address so devices stay connected and inbox history remains available. The app can reopen its current database format. It does not import data from older prototypes.
-
-The app fetches photos from Immich when needed and keeps no image files. It keeps inbox text and history until you remove the data. A notification already on a device may still show content after someone loses access in Immich. An expired Cloudflare Access session can also prevent a notification image from loading. See [account and key details](docs/per-user-keys.md) and [photo privacy](docs/media-privacy.md).
+The app fetches photos from Immich on demand and retains inbox text and history. A displayed notification may still show content after Immich access is revoked. Loading a notification image requires a valid Cloudflare Access session.
 
 ## Local development
 
-Install Node.js 24 or newer and npm. The app uses SvelteKit, TypeScript, and SQLite. One server runs both the website and the background comment checks.
+Install Node.js 24 or newer and npm. The SvelteKit server runs both the website and the comment checks. Local sign-in works through a loopback address. Docker builds require Cloudflare Access.
 
 ```sh
 npm ci
 cp .env.example .env
-```
-
-Set `IMMICH_URL` and `VAPID_SUBJECT=mailto:you@example.com` in `.env`. Add your email to `APP_ADMIN_EMAILS` if you need administrator access.
-
-Create the local data directory:
-
-```sh
 mkdir -p .data
 ```
 
-Save your test accounts in `.data/immich-config.json`:
+Set `IMMICH_URL` and `VAPID_SUBJECT=mailto:you@example.com` in `.env`. Set `APP_ADMIN_EMAILS` if you need administrator access. Save your local test accounts in `.data/immich-config.json`.
 
 ```json
 {
@@ -112,16 +103,14 @@ Save your test accounts in `.data/immich-config.json`:
 }
 ```
 
-Generate the local notification keys and start the development server:
+Generate the local notification keys and start the development server.
 
 ```sh
 npm run push:setup
 npm run dev
 ```
 
-Open http://localhost:5173. Choose an account in the Local test user dropdown, then add its Immich API key under Config. The dropdown uses the accounts in your JSON file. Use separate browser profiles to test several users at once.
-
-Local sign-in works only through a loopback address such as localhost. The app still checks API key ownership and Immich permissions. To test notifications, add a new comment mentioning your chosen name after the first scan. For a fake Immich server, run `npm run immich:fixture` and follow the instructions it prints.
+Open <http://localhost:5173>, choose an account in **Local test user**, and add its Immich API key under **Config**. Use separate browser profiles to test several users at once. For a local Immich fixture, run `npm run immich:fixture` and follow the printed instructions.
 
 ### Run checks
 
@@ -131,21 +120,23 @@ npm test
 npm run test:smoke
 ```
 
-To check the Docker image after building it:
-
-```sh
-npm run test:container
-```
+To test the production Docker image after building it, run `npm run test:container`. Set `CONTAINER_IMAGE` if you built with a different tag.
 
 ### Run a compiled build
 
-Enable local sign-in when you build and when you start the server:
+Enable local sign-in both at build time and at runtime.
 
 ```sh
 LOCAL_PUSH_TEST=true npm run build
-HOST=localhost PORT=3000 AUTH_MODE=local LOCAL_PUSH_TEST=true npm start
+HOST=localhost PORT=3000 APP_ORIGIN=http://localhost:3000 AUTH_MODE=local LOCAL_PUSH_TEST=true npm start
 ```
 
-Open http://localhost:3000. Enable notifications again for this address. Different ports, or switching between localhost and 127.0.0.1, create separate browser subscriptions.
+Open <http://localhost:3000> and allow notifications for this origin. Browser subscriptions are specific to the hostname and port. Rebuild and restart after source changes.
 
-Rebuild and restart this server after source changes. The development server reloads changes automatically. Docker always uses Cloudflare Access, including when it runs locally. See [local Docker details](docs/local-docker-stage6.md).
+## Release versioning
+
+The app version comes from `package.json` and is copied into the container. While the project is pre-1.0, use a minor bump for compatibility changes and a patch bump for fixes.
+
+1. Run `npm version <version> --no-git-tag-version` to update the manifest and lockfile.
+2. Update the image tags in `compose.yaml`, `compose.local.yaml`, `tests/container.smoke.ts`, and the examples above.
+3. Build and smoke-test the image. Publish it under both the version number and `latest`. Deploy with the version tag to choose a specific release.

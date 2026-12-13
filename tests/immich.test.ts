@@ -121,7 +121,10 @@ function setup() {
     const albumId = url.searchParams.get('albumId');
     if (state.failedAlbum === albumId) return Response.json({}, { status: 503 });
     if (url.pathname === '/api/albums') return Response.json(url.searchParams.has('assetId') && !state.assetPresent ? [] : state.albums);
-    if (url.pathname.startsWith('/api/albums/')) return Response.json({ ...rawAlbum(url.pathname.split('/').pop()!), albumUsers: state.member ? rawAlbum().albumUsers : [] });
+    if (url.pathname.startsWith('/api/albums/')) {
+      const album = rawAlbum(url.pathname.split('/').pop()!);
+      return Response.json({ ...album, albumUsers: state.member ? album.albumUsers : album.albumUsers.slice(0, 1) });
+    }
     if (url.pathname === '/api/activities/statistics') return Response.json({ comments: state.activities.length, likes: 10 });
     if (url.pathname === '/api/activities') return Response.json(state.activities);
     return new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { 'Content-Type': 'image/jpeg' } });
@@ -130,39 +133,43 @@ function setup() {
 }
 async function directory() { return mkdtemp(join(tmpdir(), 'immich-stage5-')); }
 
-test('official SDK adapter uses shared albums, normalizes owners and fetches album plus asset comments in one request', async () => {
+test('v3 SDK adapter reads owners from album users and fetches album plus asset comments in one request', async () => {
   const f = setup();
   const albums = await f.api.albums();
-  assert.equal(f.state.calls[0].search, '?shared=true');
-  assert.deepEqual(albums[0].participants.map(user => user.id), [ids.owner, ids.alice]);
+  assert.equal(f.state.calls[0].search, '?isShared=true');
+  assert.deepEqual(albums[0].participants.map(user => [user.id, user.role]), [[ids.owner, 'owner'], [ids.alice, 'viewer']]);
   await f.api.album(ids.album);
-  assert.equal(f.state.calls[1].searchParams.get('withoutAssets'), 'true');
+  assert.equal(f.state.calls[1].pathname, `/api/albums/${ids.album}`);
+  assert.equal(f.state.calls[1].search, '');
   const activities = await f.api.activities(ids.album);
   assert.equal(activities[0].assetId, null); assert.equal(activities[1].assetId, ids.asset);
   assert.equal(f.state.calls[2].searchParams.get('type'), 'comment');
   assert.equal(f.state.calls[2].searchParams.has('level'), false);
   assert.equal(f.state.calls[2].searchParams.has('assetId'), false);
-  assert.equal(watchedAlbums([parseAlbum({ ...rawAlbum(), albumUsers: [], hasSharedLink: true }), parseAlbum({ ...rawAlbum(), isActivityEnabled: false }), ...albums], f.config).length, 2);
+  const linkOnly = { ...rawAlbum(), albumUsers: rawAlbum().albumUsers.slice(0, 1), hasSharedLink: true };
+  assert.equal(watchedAlbums([parseAlbum(linkOnly), parseAlbum({ ...rawAlbum(), isActivityEnabled: false }), ...albums], f.config).length, 2);
   assert.equal(watchedAlbums(albums, { albumIds: [ids.album] }).length, 1);
-  assert.equal(parseAlbum({ ...rawAlbum(), hasSharedLink: true }).hasSharedLink, true);
+  assert.equal(parseAlbum(linkOnly).hasSharedLink, true);
+  assert.throws(() => parseAlbum({ ...rawAlbum(), albumUsers: [] }), /Invalid Immich album owner/);
   assert.equal(parseAlbum(rawAlbum()).thumbnailAssetId, ids.asset);
   assert.equal(parseAlbum({ ...rawAlbum(), albumThumbnailAssetId: null }).thumbnailAssetId, null);
   assert.deepEqual(parseActivities([{ type: 'like' } as ActivityResponseDto]), []);
   assert.throws(() => parseActivities([{ ...rawActivity(), id: 'bad' } as ActivityResponseDto]));
 });
 
-test('account album browsing combines owned and shared API results without watcher filters or duplicate cards', async () => {
+test('unfiltered v3 album browsing includes private and shared albums in one request', async () => {
   const config = setup().config;
-  const mine = { ...rawAlbum(ids.secondAlbum), ownerId: ids.alice, owner: { ...rawAlbum().owner, id: ids.alice, name: 'Alice' },
-    albumUsers: [{ ...rawAlbum().albumUsers[0], user: rawAlbum().owner }] };
-  const privateAlbum = { ...mine, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', shared: false, albumUsers: [] };
+  const mine = rawAlbum(ids.secondAlbum);
+  const [owner, viewer] = mine.albumUsers;
+  mine.albumUsers = [{ ...owner, user: viewer.user }, { ...viewer, user: owner.user }];
+  const privateAlbum = { ...mine, id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', shared: false, albumUsers: mine.albumUsers.slice(0, 1) };
   const calls: string[] = [];
   const api = new ImmichClient({ url: config.url, apiKey: fixtureKey }, async url => {
     calls.push(url.search);
-    return Response.json(url.searchParams.get('shared') === 'true' ? [rawAlbum(), mine] : [privateAlbum, mine]);
+    return Response.json([rawAlbum(), mine, privateAlbum]);
   });
   const albums = await accessibleAlbums({ ...config, albumIds: [] }, api, 'alice@example.test');
-  assert.deepEqual(calls.sort(), ['', '?shared=true']);
+  assert.deepEqual(calls, ['']);
   assert.equal(albums.length, 3);
   assert.equal(albums.filter(album => album.id === ids.secondAlbum).length, 1);
   assert.ok(albums.some(album => !album.shared));
