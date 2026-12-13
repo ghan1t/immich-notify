@@ -1,7 +1,7 @@
 name: immich-notify
 services:
   immich-notify:
-    image: immich-notify:0.7.0
+    image: immich-notify:0.1.0
     pull_policy: never
     restart: unless-stopped
     init: true

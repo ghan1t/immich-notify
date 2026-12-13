@@ -8,26 +8,14 @@ You need Docker Compose, a reachable Immich v3 server, and an HTTPS hostname for
 
 ### Build or pull the image
 
-Build on the Docker host with the tag used by [compose.yaml](compose.yaml).
+On an x86-64 Docker host, pull the image from the [GitHub release](https://github.com/ghan1t/immich-notify/releases) and tag it with the image name in [compose.yaml](compose.yaml).
 
 ```sh
-docker build -t immich-notify:0.7.0 .
+docker pull ghcr.io/ghan1t/immich-notify:0.1.0
+docker tag ghcr.io/ghan1t/immich-notify:0.1.0 immich-notify:0.1.0
 ```
 
-To build on a different machine, publish to your registry. This example targets an x86-64 Docker host.
-
-```sh
-docker buildx build --platform linux/amd64 --push \
-  -t registry.example.com/immich-notify:0.7.0 \
-  -t registry.example.com/immich-notify:latest .
-```
-
-On the Docker host, pull and tag the image for the supplied Compose file.
-
-```sh
-docker pull registry.example.com/immich-notify:0.7.0
-docker tag registry.example.com/immich-notify:0.7.0 immich-notify:0.7.0
-```
+If the GitHub Container Registry package is private, sign in with `docker login ghcr.io` using a token with `read:packages` access. To build from source, see [Build a local Docker image](#build-a-local-docker-image).
 
 ### Configure and start
 
@@ -75,7 +63,7 @@ The first successful scan records existing comments for each album. Add a new me
 
 Back up the whole data directory with the container stopped. It contains the inbox, subscriptions, VAPID keys, account mappings, and Immich API keys. The API keys are stored in plaintext, so restrict access to the backups.
 
-After building or pulling and tagging a replacement image, recreate the container using the same data directory and `APP_ORIGIN` to preserve inbox history and enrolled devices.
+For a GitHub release, pull the new image, give it a local tag for that version, and update the `image` in `compose.yaml` to match. Recreate the container using the same data directory and `APP_ORIGIN` to preserve inbox history and enrolled devices.
 
 ```sh
 docker compose up -d --force-recreate immich-notify
@@ -120,7 +108,25 @@ npm test
 npm run test:smoke
 ```
 
-To test the production Docker image after building it, run `npm run test:container`. Set `CONTAINER_IMAGE` if you built with a different tag.
+### Build a local Docker image
+
+Plain Docker builds and automatic smoke tests on feature branches use the development version `0.0.0-dev`. Build and test the image locally with these commands.
+
+```sh
+docker build -t immich-notify:0.0.0-dev .
+npm run test:container
+```
+
+To calculate a version from local Git history, use a full checkout with up-to-date tags. Extract the standalone GitVersion 7.0.1 archive for your platform and make the `gitversion` executable available on your `PATH`. The archive bundles the runtime. [GitVersion 7.0.1 downloads](https://github.com/GitTools/GitVersion/releases/tag/7.0.1)
+
+```sh
+version=$(gitversion --show-variable SemVer) &&
+  docker build --build-arg "APP_VERSION=$version" \
+    --label "org.opencontainers.image.version=$version" \
+    -t "immich-notify:$version" .
+```
+
+Set `CONTAINER_IMAGE="immich-notify:$version"` for `npm run test:container` or `LOCAL_IMAGE="immich-notify:$version"` for `docker compose -f compose.local.yaml up`.
 
 ### Run a compiled build
 
@@ -133,10 +139,14 @@ HOST=localhost PORT=3000 APP_ORIGIN=http://localhost:3000 AUTH_MODE=local LOCAL_
 
 Open <http://localhost:3000> and allow notifications for this origin. Browser subscriptions are specific to the hostname and port. Rebuild and restart after source changes.
 
-## Release versioning
+## Releases
 
-The app version comes from `package.json` and is copied into the container. While the project is pre-1.0, use a minor bump for compatibility changes and a patch bump for fixes.
+The [CI and release workflow](.github/workflows/ci.yml) runs type checks, unit tests, production HTTP smoke tests, and container smoke tests without a live Immich server. It starts on pushes to `main` or `feature/*` in this repository and on manual dispatches.
 
-1. Run `npm version <version> --no-git-tag-version` to update the manifest and lockfile.
-2. Update the image tags in `compose.yaml`, `compose.local.yaml`, `tests/container.smoke.ts`, and the examples above.
-3. Build and smoke-test the image. Publish it under both the version number and `latest`. Deploy with the version tag to choose a specific release.
+- A push to a `feature/*` branch runs the tests with the development image version.
+- A push to `main`, including a merged pull request, automatically builds and publishes a stable version such as `0.1.0`. Stable builds also update the `latest` image tag.
+- Once the workflow is on `main`, publish a beta from **Actions → CI and release → Run workflow** by selecting a `feature/*` branch. A branch such as `feature/album-filters` produces a version such as `0.1.0-beta-album-filters.3`.
+
+Before the first release, tag a commit on `main` with `0.0.0` and push that tag. GitVersion uses it as the baseline for `0.1.0` on a subsequent commit. It defaults to a minor bump. For a major bump, put `GitVersion: breaking` on its own line in the merge commit message.
+
+The workflow publishes the tested image to GHCR and creates a GitHub release with the same version as its Git and image tags. The release includes the image reference and a commit changelog.

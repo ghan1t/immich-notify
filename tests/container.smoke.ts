@@ -42,7 +42,7 @@ test('release container protects pages, APIs and image; retains private keys acr
         '-e', 'VAPID_SUBJECT=mailto:tests@example.test',
         '-e', `APP_ORIGIN=https://${publicHost}`,
         ...(localFlags ? ['-e', 'AUTH_MODE=local', '-e', 'LOCAL_PUSH_TEST=true'] : []),
-        process.env.CONTAINER_IMAGE || 'immich-notify:0.7.0');
+        process.env.CONTAINER_IMAGE || 'immich-notify:0.0.0-dev');
       created = true;
     }
     launch();

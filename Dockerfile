@@ -17,7 +17,12 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 # Runtime needs module metadata and dependency versions, not local npm commands.
-RUN node --input-type=module -e "import fs from 'node:fs'; const { name, version, type, engines, dependencies } = JSON.parse(fs.readFileSync('package.json', 'utf8')); fs.writeFileSync('package.json', JSON.stringify({ name, version, private: true, type, engines, dependencies }, null, 2));"
+ARG APP_VERSION
+RUN node --input-type=module -e '\
+  import fs from "node:fs"; \
+  const { name, version, type, engines, dependencies } = JSON.parse(fs.readFileSync("package.json", "utf8")); \
+  const manifest = { name, version: process.env.APP_VERSION || version, private: true, type, engines, dependencies }; \
+  fs.writeFileSync("package.json", JSON.stringify(manifest, null, 2));'
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app

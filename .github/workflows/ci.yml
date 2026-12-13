@@ -1,0 +1,111 @@
+name: CI and release
+
+on:
+  push:
+    branches: [main, 'feature/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && 'immich-notify-publish' || github.ref }}
+  queue: max
+
+env:
+  TEST_IMAGE: immich-notify:ci
+
+jobs:
+  test:
+    if: (github.event_name == 'push' && !github.event.deleted) || (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/feature/'))
+    runs-on: ubuntu-24.04
+    env:
+      RELEASE_BUILD: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
+    outputs:
+      version: ${{ steps.version.outputs.semVer }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - run: npm run test:smoke
+
+      - uses: actions/setup-dotnet@v5
+        if: env.RELEASE_BUILD == 'true'
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Calculate release version
+        id: version
+        if: env.RELEASE_BUILD == 'true'
+        env:
+          DO_NOT_TRACK: '1'
+        run: |
+          dotnet tool restore
+          version=$(dotnet gitversion --no-normalize --log-file console --verbosity minimal --show-variable SemVer)
+          : "${version:?GitVersion did not produce a version}"
+          printf 'semVer=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Build production image
+        env:
+          VERSION: ${{ steps.version.outputs.semVer }}
+        run: |
+          if [[ -z "$VERSION" ]]; then
+            VERSION=$(node -p "require('./package.json').version")
+          fi
+          docker build --tag "$TEST_IMAGE" \
+            --build-arg "APP_VERSION=$VERSION" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+
+      - name: Test production image
+        env:
+          CONTAINER_IMAGE: ${{ env.TEST_IMAGE }}
+        run: npm run test:container
+
+      - name: Save tested release image
+        if: steps.version.outputs.semVer != ''
+        run: docker save "$TEST_IMAGE" -o "$RUNNER_TEMP/immich-notify.tar"
+
+      - uses: actions/upload-artifact@v6
+        if: steps.version.outputs.semVer != ''
+        with:
+          name: release-image
+          path: ${{ runner.temp }}/immich-notify.tar
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
+  publish:
+    if: needs.test.outputs.version != ''
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: release-image
+          path: ${{ runner.temp }}
+
+      - name: Publish image and GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.test.outputs.version }}
+        run: bash scripts/publish-release.sh
