@@ -14,23 +14,30 @@ function rawUser(id: string, name: string): UserResponseDto {
   return { id, name, email: `${name.toLowerCase()}@example.test`, avatarColor: UserAvatarColor.Primary, profileChangedAt: '2026-10-23T10:00:00.000Z', profileImagePath: '' };
 }
 export function rawAlbum(id: string = ids.album): AlbumResponseDto {
-  return { id, albumName: id === ids.album ? 'Local shared mountains' : 'Same photo, another album', ownerId: ids.owner,
-    owner: rawUser(ids.owner, 'Owner'), albumUsers: [{ user: rawUser(ids.alice, 'Alice'), role: AlbumUserRole.Viewer }],
-    shared: true, isActivityEnabled: true, hasSharedLink: false, assets: [], assetCount: 1, albumThumbnailAssetId: ids.asset, description: '', createdAt: '2026-10-23T10:00:00.000Z', updatedAt: '2026-10-23T10:00:00.000Z' };
+  return { id, albumName: id === ids.album ? 'Local shared mountains' : 'Same photo, another album',
+    albumUsers: [
+      { user: rawUser(ids.owner, 'Owner'), role: AlbumUserRole.Owner },
+      { user: rawUser(ids.alice, 'Alice'), role: AlbumUserRole.Viewer }
+    ],
+    shared: true, isActivityEnabled: true, hasSharedLink: false, assetCount: 1, albumThumbnailAssetId: ids.asset, description: '', createdAt: '2026-10-23T10:00:00.000Z', updatedAt: '2026-10-23T10:00:00.000Z' };
 }
 export function rawActivity(id: string = randomUUID(), assetId: string | null = ids.asset): ActivityResponseDto {
   return { id, assetId, user: rawUser(ids.owner, 'Owner'), type: ReactionType.Comment, comment: '@Alice look at this view!', createdAt: new Date().toISOString() };
 }
 export async function createImmichFixture(port = 0) {
   const albums = [rawAlbum(), rawAlbum(ids.secondAlbum),
-    { ...rawAlbum(randomUUID()), albumName: 'Private album', shared: false, ownerId: ids.alice, owner: rawUser(ids.alice, 'Alice'), albumUsers: [] },
-    { ...rawAlbum(randomUUID()), albumName: 'Link only', hasSharedLink: true, albumUsers: [] },
+    { ...rawAlbum(randomUUID()), albumName: 'Private album', shared: false, albumUsers: [{ user: rawUser(ids.alice, 'Alice'), role: AlbumUserRole.Owner }] },
+    { ...rawAlbum(randomUUID()), albumName: 'Link only', hasSharedLink: true, albumUsers: rawAlbum().albumUsers.slice(0, 1) },
     { ...rawAlbum(randomUUID()), albumName: 'Activity disabled', isActivityEnabled: false }];
   const comments = new Map([
     [ids.album, [rawActivity(ids.albumComment, null), rawActivity(ids.photoComment)]],
     [ids.secondAlbum, [rawActivity(ids.photoComment)]]
   ]);
   const state = { reachable: true, keyValid: true, member: true, assetPresent: true, failedAlbum: '', deniedPath: '', writeDenied: false, calls: [] as string[], writes: [] as { albumId: string; assetId?: string; comment: string; key: string }[], albums, comments };
+  const withCurrentMembers = (album: AlbumResponseDto) => ({
+    ...album,
+    albumUsers: state.member ? album.albumUsers : album.albumUsers.filter(entry => entry.role === AlbumUserRole.Owner)
+  });
   const image = await readFile(new URL('./photo.jpg', import.meta.url));
   const server = createServer((request, response) => {
     state.calls.push(`${request.method} ${request.url}`);
@@ -58,13 +65,12 @@ export async function createImmichFixture(port = 0) {
     if (url.pathname === '/api/users/me') return send(200, request.headers['x-api-key'] === ownerFixtureKey ? rawUser(ids.owner, 'Owner') : rawUser(ids.alice, 'Alice'));
     if (url.pathname === '/api/albums') {
       const user = request.headers['x-api-key'] === ownerFixtureKey ? ids.owner : ids.alice;
-      const visible = albums.map(album => ({ ...album, albumUsers: state.member ? album.albumUsers : [] }))
-        .filter(album => album.ownerId === user || album.albumUsers.some(entry => entry.user.id === user));
+      const visible = albums.map(withCurrentMembers).filter(album => album.albumUsers.some(entry => entry.user.id === user));
       if (url.searchParams.has('assetId')) return send(200, state.assetPresent ? visible.filter(album => [ids.album, ids.secondAlbum].includes(album.id)) : []);
-      return send(200, url.searchParams.get('shared') === 'true' ? visible.filter(album => album.shared) : visible.filter(album => album.ownerId === user));
+      return send(200, url.searchParams.get('isShared') === 'true' ? visible.filter(album => album.shared) : visible);
     }
     const album = albums.find(album => `/api/albums/${album.id}` === url.pathname);
-    if (album) return send(200, { ...album, albumUsers: state.member ? album.albumUsers : [] });
+    if (album) return send(200, withCurrentMembers(album));
     if (url.pathname === '/api/activities' || url.pathname === '/api/activities/statistics') {
       const id = url.searchParams.get('albumId')!;
       if (id === state.failedAlbum) return send(503, {});
