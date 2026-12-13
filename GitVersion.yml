@@ -31,7 +31,7 @@ calculation:
       source-branches: [feature]
 
     feature:
-      regex: ^feature/(?<BranchName>.+)$
+      regex: '^feat(?:ure)?/(?<BranchName>.+)$'
       # GitHub Actions triggers releases manually. ContinuousDelivery advances the beta number with commits.
       mode: ContinuousDelivery
       label: 'beta-{BranchName}'

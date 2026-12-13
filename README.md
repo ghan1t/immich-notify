@@ -141,11 +141,11 @@ Open <http://localhost:3000> and allow notifications for this origin. Browser su
 
 ## Releases
 
-The [CI and release workflow](.github/workflows/ci.yml) runs type checks, unit tests, production HTTP smoke tests, and container smoke tests without a live Immich server. It starts on pushes to `main` or `feature/*` in this repository and on manual dispatches.
+The [CI and release workflow](.github/workflows/ci.yml) runs type checks, unit tests, production HTTP smoke tests, and container smoke tests without a live Immich server. It starts on pushes to `main`, `feat/*`, or `feature/*` in this repository and on manual dispatches.
 
-- A push to a `feature/*` branch runs the tests with the development image version.
+- A push to a `feat/*` or `feature/*` branch runs the tests with the development image version.
 - A push to `main`, including a merged pull request, automatically builds and publishes a stable version such as `0.1.0`. Stable builds also update the `latest` image tag.
-- Once the workflow is on `main`, publish a beta from **Actions → CI and release → Run workflow** by selecting a `feature/*` branch. A branch such as `feature/album-filters` produces a version such as `0.1.0-beta-album-filters.3`.
+- Once the workflow is on `main`, publish a beta from **Actions → CI and release → Run workflow** by selecting a `feat/*` or `feature/*` branch. A branch such as `feat/album-filters` produces a version such as `0.1.0-beta-album-filters.3`.
 
 Before the first release, tag a commit on `main` with `0.0.0` and push that tag. GitVersion uses it as the baseline for `0.1.0` on a subsequent commit. It defaults to a minor bump. For a major bump, put `GitVersion: breaking` on its own line in the merge commit message.
 

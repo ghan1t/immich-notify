@@ -16,7 +16,8 @@ if [[ "$GITHUB_REF" == refs/heads/main && "$VERSION" =~ ^$stable_version$ ]]; th
   if [[ -z "$stable_tags" || "$stable_tags" == "$VERSION" ]]; then
     release_flags=(--latest)
   fi
-elif [[ "$GITHUB_REF" == refs/heads/feature/* && "$VERSION" =~ ^$stable_version-(beta-[a-zA-Z0-9-]+)\.[0-9]+$ ]]; then
+elif [[ ( "$GITHUB_REF" == refs/heads/feat/* || "$GITHUB_REF" == refs/heads/feature/* ) &&
+        "$VERSION" =~ ^$stable_version-(beta-[a-zA-Z0-9-]+)\.[0-9]+$ ]]; then
   beta_label=${BASH_REMATCH[1]}
   release_flags+=(--prerelease)
 else

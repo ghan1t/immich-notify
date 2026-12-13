@@ -2,7 +2,7 @@ name: CI and release
 
 on:
   push:
-    branches: [main, 'feature/**']
+    branches: [main, 'feat/**', 'feature/**']
   workflow_dispatch:
 
 permissions:
@@ -17,7 +17,10 @@ env:
 
 jobs:
   test:
-    if: (github.event_name == 'push' && !github.event.deleted) || (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' && startsWith(github.ref, 'refs/heads/feature/'))
+    if: >-
+      (github.event_name == 'push' && !github.event.deleted) ||
+      (github.event_name == 'workflow_dispatch' && github.ref_type == 'branch' &&
+      (startsWith(github.ref, 'refs/heads/feat/') || startsWith(github.ref, 'refs/heads/feature/')))
     runs-on: ubuntu-24.04
     env:
       RELEASE_BUILD: ${{ github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch' }}
