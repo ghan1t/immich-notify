@@ -32,6 +32,26 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Calculate version and write run summary
+        id: version
+        env:
+          DO_NOT_TRACK: '1'
+        run: |
+          dotnet tool restore
+          version=$(dotnet gitversion --no-normalize --log-file console --verbosity minimal --show-variable SemVer)
+          : "${version:?GitVersion did not produce a version}"
+
+          if [[ "$RELEASE_BUILD" == true ]]; then
+            printf 'semVer=%s\n' "$version" >> "$GITHUB_OUTPUT"
+            printf "## Release tag \`%s\`\n\nPublishing follows a successful test job.\n" "$version" >> "$GITHUB_STEP_SUMMARY"
+          else
+            printf "## Beta tag preview \`%s\`\n\nUse a manual workflow run to publish a beta for this branch.\n" "$version" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - uses: actions/setup-node@v6
         with:
           node-version: '24'
@@ -41,22 +61,6 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run test:smoke
-
-      - uses: actions/setup-dotnet@v5
-        if: env.RELEASE_BUILD == 'true'
-        with:
-          dotnet-version: '10.0.x'
-
-      - name: Calculate release version
-        id: version
-        if: env.RELEASE_BUILD == 'true'
-        env:
-          DO_NOT_TRACK: '1'
-        run: |
-          dotnet tool restore
-          version=$(dotnet gitversion --no-normalize --log-file console --verbosity minimal --show-variable SemVer)
-          : "${version:?GitVersion did not produce a version}"
-          printf 'semVer=%s\n' "$version" >> "$GITHUB_OUTPUT"
 
       - name: Build production image
         env:

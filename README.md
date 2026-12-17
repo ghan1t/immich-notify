@@ -147,6 +147,8 @@ The [CI and release workflow](.github/workflows/ci.yml) runs type checks, unit t
 - A push to `main`, including a merged pull request, automatically builds and publishes a stable version such as `0.1.0`. Stable builds also update the `latest` image tag.
 - Once the workflow is on `main`, publish a beta from **Actions → CI and release → Run workflow** by selecting a `feat/*` or `feature/*` branch. A branch such as `feat/album-filters` produces a version such as `0.1.0-beta-album-filters.3`.
 
+Open the run’s **Summary** page to see the calculated Git tag. A feature-branch push shows a beta preview, and a release run shows the tag it will publish after the tests pass.
+
 Before the first release, tag a commit on `main` with `0.0.0` and push that tag. GitVersion uses it as the baseline for `0.1.0` on a subsequent commit. It defaults to a minor bump. For a major bump, put `GitVersion: breaking` on its own line in the merge commit message.
 
 The workflow publishes the tested image to GHCR and creates a GitHub release with the same version as its Git and image tags. The release includes the image reference and a commit changelog.
