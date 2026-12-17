@@ -3,7 +3,7 @@ name: immich-notify
 # For authentication-free testing use the Node dev server/direct Node build.
 services:
   immich-notify:
-    image: ${LOCAL_IMAGE:-immich-notify:0.7.0}
+    image: ${LOCAL_IMAGE:-immich-notify:0.0.0-dev}
     pull_policy: never
     init: true
     environment:

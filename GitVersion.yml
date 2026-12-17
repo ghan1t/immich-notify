@@ -1,0 +1,44 @@
+workflow: GitFlow/v1
+calculation:
+  mode: ManualDeployment
+
+  # No tag prefix
+  tag-prefix: ''
+
+  # Apply branch version extraction globally (required by GitVersion v6+).
+  version-in-branch-pattern: '(?<version>\d+\.\d+\.\d+)'
+
+  # Keep version bumps explicit. Only 'GitVersion: breaking' in a merge commit triggers major.
+  commit-message-incrementing: MergeMessageOnly
+  major-version-bump-message: '(?im)^GitVersion: breaking[ \t]*\r?$'
+  minor-version-bump-message: '^(?!)'  # Disabled
+  patch-version-bump-message: '^(?!)'  # Disabled
+  no-bump-message: '^(?!)'  # Disabled
+
+  label:
+  branches:
+    main:
+      regex: ^main$
+      # ContinuousDeployment produces stable versions without a prerelease suffix or commit count.
+      mode: ContinuousDeployment
+      label:
+      increment: Minor  # Bump the minor version after a stable release.
+      prevent-increment:
+        of-merged-branch: false  # Allow incrementing when receiving merges.
+        when-current-commit-tagged: true  # Reuse the stable version on a tagged commit.
+      track-merge-target: false  # Skip tags on merge targets.
+      tracks-release-branches: false  # This workflow publishes stable releases from main.
+      source-branches: [feature]
+
+    feature:
+      regex: '^feat(?:ure)?/(?<BranchName>.+)$'
+      # GitHub Actions triggers releases manually. ContinuousDelivery advances the beta number with commits.
+      mode: ContinuousDelivery
+      label: 'beta-{BranchName}'
+      increment: Minor  # Bump the minor version when starting a new beta series.
+      prevent-increment:
+        of-merged-branch: false
+        when-current-commit-tagged: true  # Reuse the beta version on a tagged commit.
+      track-merge-target: false
+      tracks-release-branches: false
+      source-branches: [main]
